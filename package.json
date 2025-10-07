@@ -1,0 +1,26 @@
+{
+  "name": "digital-proof-integrity",
+  "version": "1.0.0",
+  "description": "Digital Proof of Integrity system with blockchain smart contracts",
+  "main": "index.js",
+  "scripts": {
+    "compile": "npx hardhat compile",
+    "deploy": "npx hardhat run scripts/deploy.js --network sepolia",
+    "test": "npx hardhat test",
+    "node": "npx hardhat node",
+    "dev": "python streamlit_app.py"
+  },
+  "dependencies": {
+    "ethers": "^6.14.0",
+    "hardhat": "^2.19.0",
+    "web3": "^4.2.1",
+    "dotenv": "^16.3.1"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+    "chai": "^4.3.10"
+  },
+  "keywords": ["blockchain", "integrity", "proof", "smart-contract", "ethereum"],
+  "author": "",
+  "license": "MIT"
+}

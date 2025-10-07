@@ -1,0 +1,80 @@
+# 🔐 Digital Proof of Integrity - .gitignore
+# Generated: October 8, 2025
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Blockchain specific
+.secret
+private_keys.txt
+mnemonic.txt
+wallet.json
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Streamlit
+.streamlit/
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+
+# Hardhat cache (keep artifacts for deployment info)
+cache/
+
+# Don't ignore important files
+!hardhat.config.js
+!requirements.txt
+!package.json
+!contracts/
+!scripts/
+!test/

@@ -1,0 +1,660 @@
+import streamlit as st
+import hashlib
+import json
+import time
+from pathlib import Path
+import os
+import streamlit.components.v1 as components
+
+# Blockchain integration
+try:
+    from web3 import Web3
+    WEB3_AVAILABLE = True
+except ImportError:
+    WEB3_AVAILABLE = False
+
+st.set_page_config(page_title="Digital Proof of Integrity - Auto MetaMask", layout="wide")
+
+st.title("🔐 Digital Proof of Integrity (Automatic MetaMask Integration)")
+st.caption("Upload → One-Click Auto-Anchor → Verify")
+
+# Add workflow status
+st.info("📋 **Workflow**: ⬆️ Upload File → 🚀 Auto-Connect MetaMask → ✅ Instant Blockchain Anchor")
+st.success("✨ **Fully Automatic**: No console copying! Direct MetaMask integration!")
+
+# Configuration
+MOCK_CHAIN_PATH = Path("mock_chain.json")
+CONTRACT_ADDRESS = "0x950fb7b4718f24b10263585accb987bbe724e867"
+
+# Contract ABI
+CONTRACT_ABI = [
+    {
+        "inputs": [
+            {"internalType": "string", "name": "reportId", "type": "string"},
+            {"internalType": "string", "name": "fileHashSha256", "type": "string"},
+            {"internalType": "string", "name": "mimeType", "type": "string"},
+            {"internalType": "string", "name": "submittedBy", "type": "string"}
+        ],
+        "name": "anchorRecord",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+    },
+    {
+        "inputs": [
+            {"internalType": "string", "name": "reportId", "type": "string"},
+            {"internalType": "string", "name": "fileHashSha256", "type": "string"}
+        ],
+        "name": "verifyIntegrity",
+        "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+        "stateMutability": "view",
+        "type": "function"
+    },
+    {
+        "inputs": [],
+        "name": "getTotalRecords",
+        "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+        "stateMutability": "view",
+        "type": "function"
+    }
+]
+
+def sha256_hex_bytes(b: bytes) -> str:
+    """Calculate SHA256 hash of bytes"""
+    h = hashlib.sha256()
+    h.update(b)
+    return h.hexdigest()
+
+# Initialize session state
+if 'transaction_status' not in st.session_state:
+    st.session_state.transaction_status = None
+if 'anchored_files' not in st.session_state:
+    st.session_state.anchored_files = {}
+
+# Main Interface
+col1, col2 = st.columns([1, 1])
+
+with col1:
+    st.subheader("📁 File Processing")
+    
+    uploaded_file = st.file_uploader(
+        "Upload Report File", 
+        type=["pdf", "json", "xlsx", "csv", "txt"]
+    )
+    
+    if uploaded_file:
+        file_hash = sha256_hex_bytes(uploaded_file.getvalue())
+        
+        st.success("✅ File processed successfully!")
+        
+        col1a, col1b = st.columns([1, 1])
+        with col1a:
+            st.metric("File Size", f"{len(uploaded_file.getvalue())} bytes")
+            st.metric("MIME Type", uploaded_file.type)
+        with col1b:
+            st.metric("File Name", uploaded_file.name)
+            
+        st.subheader("🔐 File Hash (SHA256)")
+        st.code(file_hash, language="text")
+
+with col2:
+    st.subheader("🔗 Blockchain Integration")
+    
+    # Web3 connection for read-only operations
+    @st.cache_resource
+    def init_web3():
+        try:
+            from web3 import Web3
+            rpc_endpoints = [
+                "https://sepolia.gateway.tenderly.co",
+                "https://ethereum-sepolia.blockpi.network/v1/rpc/public", 
+                "https://rpc.sepolia.org"
+            ]
+            
+            for rpc in rpc_endpoints:
+                try:
+                    w3 = Web3(Web3.HTTPProvider(rpc, request_kwargs={'timeout': 10}))
+                    if w3.is_connected():
+                        contract = w3.eth.contract(
+                            address=Web3.to_checksum_address(CONTRACT_ADDRESS),
+                            abi=CONTRACT_ABI
+                        )
+                        total = contract.functions.getTotalRecords().call()
+                        return w3, contract, f"Connected to Sepolia ✅ ({total} records)"
+                except:
+                    continue
+            return None, None, "Cannot connect to Sepolia"
+        except Exception as e:
+            return None, None, f"Error: {str(e)}"
+    
+    web3, contract, status = init_web3()
+    
+    if contract:
+        st.success(status)
+    else:
+        st.error(status)
+        st.warning("🔄 Using offline mode. Limited functionality available.")
+
+# Anchor Section
+if uploaded_file:
+    st.divider()
+    st.header("🚀 Automatic Blockchain Anchor")
+    
+    col_anchor1, col_anchor2 = st.columns([1, 1])
+    
+    with col_anchor1:
+        st.subheader("📝 Transaction Details")
+        anchor_report_id = st.text_input("📋 Report ID", "REVENUE-2025Q3-v1", key="anchor_report")
+        anchor_submitter = st.text_input("👤 Submitter", "finance@company.com", key="anchor_submitter")
+        
+        st.text_area("🔐 File Hash", file_hash, height=60, disabled=True)
+        st.info(f"📄 MIME Type: {uploaded_file.type}")
+    
+    with col_anchor2:
+        st.subheader("🚀 Auto-Anchor Controls")
+        
+        # Transaction status display
+        status_placeholder = st.empty()
+        
+        # Auto-anchor button
+        if st.button("🚀 **Auto-Anchor to Blockchain**", type="primary", key="auto_anchor_btn"):
+            # Create the automatic MetaMask integration component
+            transaction_component = f"""
+            <div id="transaction-container" style="
+                background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                border-radius: 15px;
+                padding: 25px;
+                margin: 20px 0;
+                color: white;
+                font-family: Arial, sans-serif;
+                box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            ">
+                <h3 style="text-align: center; margin: 0 0 20px 0;">🔐 Automatic Blockchain Transaction</h3>
+                
+                <div id="status-display" style="
+                    background: rgba(255,255,255,0.1);
+                    padding: 15px;
+                    border-radius: 10px;
+                    margin: 15px 0;
+                    border-left: 4px solid #4CAF50;
+                ">
+                    <strong>📋 Status:</strong> <span id="status-text">Initializing automatic anchor...</span>
+                </div>
+                
+                <div style="
+                    background: rgba(0,0,0,0.2);
+                    padding: 15px;
+                    border-radius: 10px;
+                    margin: 15px 0;
+                    font-size: 14px;
+                ">
+                    <strong>📝 Report ID:</strong> {anchor_report_id}<br>
+                    <strong>🔐 File Hash:</strong> <span style="font-family: monospace; font-size: 12px;">{file_hash}</span><br>
+                    <strong>👤 Submitter:</strong> {anchor_submitter}<br>
+                    <strong>📄 MIME Type:</strong> {uploaded_file.type}
+                </div>
+                
+                <div id="progress-container" style="margin: 20px 0;">
+                    <div style="
+                        background: rgba(255,255,255,0.2);
+                        height: 8px;
+                        border-radius: 4px;
+                        overflow: hidden;
+                    ">
+                        <div id="progress-bar" style="
+                            background: linear-gradient(90deg, #4CAF50, #45a049);
+                            height: 100%;
+                            width: 0%;
+                            transition: width 0.5s ease;
+                        "></div>
+                    </div>
+                </div>
+                
+                <div id="result-container" style="margin-top: 20px; display: none;"></div>
+            </div>
+
+            <script src="https://cdn.jsdelivr.net/npm/web3@latest/dist/web3.min.js"></script>
+            <script>
+                // Global variables
+                const CONTRACT_ADDRESS = '{CONTRACT_ADDRESS}';
+                const CONTRACT_ABI = {json.dumps(CONTRACT_ABI)};
+                let transactionInProgress = false;
+                
+                // DOM elements
+                const statusText = document.getElementById('status-text');
+                const progressBar = document.getElementById('progress-bar');
+                const resultContainer = document.getElementById('result-container');
+                
+                // Update status function
+                function updateStatus(message, type = 'info', progress = 0) {{
+                    statusText.innerHTML = message;
+                    progressBar.style.width = progress + '%';
+                    
+                    const statusDisplay = document.getElementById('status-display');
+                    statusDisplay.style.borderLeftColor = 
+                        type === 'success' ? '#4CAF50' :
+                        type === 'error' ? '#F44336' :
+                        type === 'warning' ? '#FF9800' : '#2196F3';
+                }}
+                
+                // Show result function
+                function showResult(message, type = 'info') {{
+                    resultContainer.style.display = 'block';
+                    resultContainer.innerHTML = `
+                        <div style="
+                            background: ${{type === 'success' ? 'rgba(76, 175, 80, 0.2)' : 
+                                        type === 'error' ? 'rgba(244, 67, 54, 0.2)' : 
+                                        'rgba(33, 150, 243, 0.2)'}};
+                            border-left: 4px solid ${{type === 'success' ? '#4CAF50' : 
+                                                    type === 'error' ? '#F44336' : '#2196F3'}};
+                            padding: 20px;
+                            border-radius: 10px;
+                            margin: 15px 0;
+                        ">
+                            ${{message}}
+                        </div>
+                    `;
+                }}
+                
+                // Wait for page readiness
+                function waitForReady() {{
+                    return new Promise((resolve) => {{
+                        if (document.readyState === 'complete') {{
+                            resolve();
+                        }} else {{
+                            window.addEventListener('load', resolve);
+                        }}
+                    }});
+                }}
+                
+                // Enhanced MetaMask detection
+                async function detectMetaMask() {{
+                    // Wait for ethereum provider injection
+                    let attempts = 0;
+                    const maxAttempts = 10;
+                    
+                    while (attempts < maxAttempts) {{
+                        // Multiple detection methods
+                        if (window.ethereum && window.ethereum.isMetaMask) {{
+                            return window.ethereum;
+                        }}
+                        
+                        if (window.ethereum && window.ethereum.providers) {{
+                            const metamask = window.ethereum.providers.find(p => p.isMetaMask);
+                            if (metamask) return metamask;
+                        }}
+                        
+                        if (window.ethereum) {{
+                            return window.ethereum;
+                        }}
+                        
+                        // Wait and retry
+                        await new Promise(resolve => setTimeout(resolve, 500));
+                        attempts++;
+                    }}
+                    
+                    return null;
+                }}
+                
+                // Main automatic transaction function
+                async function executeAutomaticTransaction() {{
+                    if (transactionInProgress) return;
+                    transactionInProgress = true;
+                    
+                    try {{
+                        updateStatus('🔍 Detecting MetaMask...', 'info', 10);
+                        
+                        // Wait for page to be ready
+                        await waitForReady();
+                        
+                        // Detect MetaMask with retries
+                        const ethereum = await detectMetaMask();
+                        
+                        if (!ethereum) {{
+                            updateStatus('❌ MetaMask not detected', 'error', 0);
+                            showResult(`
+                                <h4>❌ MetaMask Required</h4>
+                                <p>MetaMask browser extension is required for blockchain transactions.</p>
+                                <p><strong>📥 Install MetaMask:</strong></p>
+                                <a href="https://metamask.io/download/" target="_blank" 
+                                   style="color: #4CAF50; text-decoration: none; font-weight: bold;">
+                                   🦊 Download MetaMask Extension →
+                                </a>
+                                <p style="margin-top: 15px;">After installing, refresh this page and try again.</p>
+                            `, 'error');
+                            return;
+                        }}
+                        
+                        updateStatus('🔗 Connecting to MetaMask...', 'info', 25);
+                        
+                        // Request account access
+                        const accounts = await ethereum.request({{
+                            method: 'eth_requestAccounts'
+                        }});
+                        
+                        if (accounts.length === 0) {{
+                            throw new Error('No accounts found in MetaMask');
+                        }}
+                        
+                        updateStatus('🌐 Verifying network...', 'info', 40);
+                        
+                        // Load Web3 if needed
+                        if (typeof Web3 === 'undefined') {{
+                            updateStatus('📚 Loading Web3 library...', 'info', 45);
+                            await new Promise((resolve, reject) => {{
+                                const script = document.createElement('script');
+                                script.src = 'https://cdn.jsdelivr.net/npm/web3@latest/dist/web3.min.js';
+                                script.onload = resolve;
+                                script.onerror = reject;
+                                document.head.appendChild(script);
+                            }});
+                        }}
+                        
+                        const web3 = new Web3(ethereum);
+                        const chainId = await web3.eth.getChainId();
+                        
+                        // Check and switch network if needed
+                        if (chainId !== 11155111) {{
+                            updateStatus('⚠️ Switching to Sepolia network...', 'warning', 50);
+                            
+                            try {{
+                                await ethereum.request({{
+                                    method: 'wallet_switchEthereumChain',
+                                    params: [{{ chainId: '0xaa36a7' }}]
+                                }});
+                                updateStatus('✅ Network switched successfully', 'success', 60);
+                            }} catch (switchError) {{
+                                throw new Error(`Please switch to Sepolia Testnet manually. Current chain: ${{chainId}}`);
+                            }}
+                        }}
+                        
+                        updateStatus('💰 Checking account balance...', 'info', 70);
+                        
+                        // Check balance
+                        const balance = await web3.eth.getBalance(accounts[0]);
+                        const balanceEth = web3.utils.fromWei(balance, 'ether');
+                        
+                        if (parseFloat(balanceEth) < 0.001) {{
+                            updateStatus('⚠️ Low ETH balance detected', 'warning', 70);
+                            showResult(`
+                                <h4>⚠️ Low Balance Warning</h4>
+                                <p><strong>Current balance:</strong> ${{parseFloat(balanceEth).toFixed(6)}} ETH</p>
+                                <p>You may need more Sepolia ETH for gas fees.</p>
+                                <a href="https://faucet.sepolia.org/" target="_blank" 
+                                   style="color: #FF9800; text-decoration: none; font-weight: bold;">
+                                   🚰 Get Sepolia ETH →
+                                </a>
+                                <p>Transaction will continue...</p>
+                            `, 'warning');
+                        }}
+                        
+                        updateStatus('📜 Loading smart contract...', 'info', 80);
+                        
+                        // Create contract instance
+                        const contract = new web3.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
+                        
+                        updateStatus('🚀 Sending transaction to blockchain...', 'info', 90);
+                        
+                        // Execute transaction
+                        const result = await contract.methods.anchorRecord(
+                            '{anchor_report_id}',
+                            '{file_hash}',
+                            '{uploaded_file.type}',
+                            '{anchor_submitter}'
+                        ).send({{
+                            from: accounts[0],
+                            gas: 300000
+                        }});
+                        
+                        // Success!
+                        updateStatus('🎉 Transaction completed successfully!', 'success', 100);
+                        
+                        showResult(`
+                            <h4>🎉 Success! File Anchored to Blockchain!</h4>
+                            
+                            <div style="background: rgba(0,0,0,0.3); padding: 15px; border-radius: 8px; margin: 15px 0;">
+                                <p><strong>📝 Transaction Hash:</strong></p>
+                                <div style="
+                                    font-family: monospace; 
+                                    font-size: 12px; 
+                                    word-break: break-all; 
+                                    background: rgba(255,255,255,0.1); 
+                                    padding: 10px; 
+                                    border-radius: 5px;
+                                ">${{result.transactionHash}}</div>
+                                
+                                <p style="margin-top: 15px;"><strong>📊 Details:</strong></p>
+                                <p>• Block Number: ${{result.blockNumber}}</p>
+                                <p>• Gas Used: ${{result.gasUsed.toLocaleString()}}</p>
+                                <p>• From: ${{accounts[0]}}</p>
+                            </div>
+                            
+                            <p style="font-size: 16px; color: #4CAF50; font-weight: bold;">
+                                🎯 Your file is now permanently on Sepolia blockchain!
+                            </p>
+                            
+                            <div style="text-align: center; margin: 20px 0;">
+                                <a href="https://sepolia.etherscan.io/tx/${{result.transactionHash}}" 
+                                   target="_blank"
+                                   style="
+                                       display: inline-block;
+                                       background: linear-gradient(45deg, #2196F3, #1976D2);
+                                       color: white;
+                                       text-decoration: none;
+                                       padding: 12px 25px;
+                                       border-radius: 8px;
+                                       font-weight: bold;
+                                   ">
+                                   📊 View on Etherscan →
+                                </a>
+                            </div>
+                            
+                            <p style="
+                                background: rgba(76, 175, 80, 0.2); 
+                                padding: 15px; 
+                                border-radius: 8px; 
+                                border-left: 4px solid #4CAF50;
+                            ">
+                                <strong>✅ Next:</strong> Use the verification section below to confirm your file integrity anytime!
+                            </p>
+                        `, 'success');
+                        
+                        // Store success in session
+                        try {{
+                            const successData = {{
+                                reportId: '{anchor_report_id}',
+                                fileHash: '{file_hash}',
+                                transactionHash: result.transactionHash,
+                                blockNumber: result.blockNumber,
+                                timestamp: Date.now()
+                            }};
+                            localStorage.setItem('anchor_success', JSON.stringify(successData));
+                        }} catch (e) {{
+                            console.log('Could not store success data:', e);
+                        }}
+                        
+                    }} catch (error) {{
+                        console.error('Transaction failed:', error);
+                        updateStatus('❌ Transaction failed', 'error', 0);
+                        
+                        let errorMsg = '<h4>❌ Transaction Failed</h4>';
+                        
+                        if (error.message.includes('User denied') || error.message.includes('user rejected')) {{
+                            errorMsg += '<p>🚫 Transaction was cancelled by user.</p>';
+                            errorMsg += '<p>Click the Auto-Anchor button again to retry.</p>';
+                        }} else if (error.message.includes('insufficient funds')) {{
+                            errorMsg += '<p>💰 Insufficient ETH for gas fees.</p>';
+                            errorMsg += '<p>Get more Sepolia ETH from: <a href="https://faucet.sepolia.org/" target="_blank" style="color: #FF9800;">🚰 Faucet</a></p>';
+                        }} else if (error.message.includes('network')) {{
+                            errorMsg += '<p>🌐 Network connection issue.</p>';
+                            errorMsg += '<p>Please check your connection and try again.</p>';
+                        }} else {{
+                            errorMsg += `<p>🔧 Error: ${{error.message}}</p>`;
+                        }}
+                        
+                        errorMsg += `
+                            <div style="
+                                background: rgba(244, 67, 54, 0.2); 
+                                padding: 15px; 
+                                border-radius: 8px; 
+                                border-left: 4px solid #F44336; 
+                                margin-top: 15px;
+                            ">
+                                <strong>🔧 Troubleshooting:</strong><br>
+                                • Ensure MetaMask is unlocked<br>
+                                • Check you're on Sepolia testnet<br>
+                                • Verify sufficient ETH balance<br>
+                                • Try refreshing and reconnecting
+                            </div>
+                        `;
+                        
+                        showResult(errorMsg, 'error');
+                        
+                    }} finally {{
+                        transactionInProgress = false;
+                    }}
+                }}
+                
+                // Auto-start the transaction
+                document.addEventListener('DOMContentLoaded', function() {{
+                    // Small delay to ensure everything is loaded
+                    setTimeout(executeAutomaticTransaction, 1000);
+                }});
+                
+                // Also start immediately if DOM is already ready
+                if (document.readyState === 'complete') {{
+                    setTimeout(executeAutomaticTransaction, 1000);
+                }}
+            </script>
+            """
+            
+            # Render the automatic transaction component
+            components.html(transaction_component, height=500, scrolling=True)
+            
+            # Store file info in session
+            st.session_state.anchored_files[anchor_report_id] = {
+                'file_hash': file_hash,
+                'file_name': uploaded_file.name,
+                'mime_type': uploaded_file.type,
+                'submitter': anchor_submitter,
+                'timestamp': time.time()
+            }
+
+# Verification Section
+st.divider()
+st.header("🔍 File Verification")
+
+col_verify1, col_verify2 = st.columns([1, 1])
+
+with col_verify1:
+    st.subheader("🔍 Verify by Report ID")
+    verify_report_id = st.text_input("📋 Report ID to Check", "REVENUE-2025Q3-v1", key="verify_by_id")
+    
+    if st.button("🔎 Check Report ID", type="secondary"):
+        if contract:
+            with st.spinner("⏳ Checking blockchain..."):
+                try:
+                    if verify_report_id in st.session_state.anchored_files:
+                        file_info = st.session_state.anchored_files[verify_report_id]
+                        file_hash_to_check = file_info['file_hash']
+                        
+                        is_valid = contract.functions.verifyIntegrity(verify_report_id, file_hash_to_check).call()
+                        
+                        if is_valid:
+                            st.success(f"✅ **Report ID '{verify_report_id}' found on blockchain!**")
+                            st.balloons()
+                            
+                            col_info1, col_info2 = st.columns([1, 1])
+                            with col_info1:
+                                st.metric("📋 Report ID", verify_report_id)
+                                st.metric("📁 File Name", file_info['file_name'])
+                            with col_info2:
+                                st.metric("📄 MIME Type", file_info['mime_type'])
+                                st.metric("👤 Submitter", file_info['submitter'])
+                        else:
+                            st.error("❌ Report ID not found on blockchain")
+                    else:
+                        st.warning(f"⚠️ Report ID '{verify_report_id}' not found in current session")
+                        st.info("Try uploading the file to verify it directly")
+                except Exception as e:
+                    st.error(f"❌ Verification error: {str(e)}")
+        else:
+            st.warning("⚠️ Blockchain connection required")
+
+with col_verify2:
+    st.subheader("🔍 Verify File Integrity")
+    verify_file = st.file_uploader(
+        "Upload File to Verify", 
+        type=["pdf", "json", "xlsx", "csv", "txt"],
+        key="verify_file"
+    )
+    
+    if verify_file:
+        verify_hash = sha256_hex_bytes(verify_file.getvalue())
+        verify_report_check = st.text_input("📋 Expected Report ID", "REVENUE-2025Q3-v1", key="verify_file_report")
+        
+        if st.button("🔎 Verify File", type="primary"):
+            if contract:
+                with st.spinner("⏳ Verifying against blockchain..."):
+                    try:
+                        is_valid = contract.functions.verifyIntegrity(verify_report_check, verify_hash).call()
+                        
+                        if is_valid:
+                            st.success("✅ **FILE VERIFICATION PASSED!**")
+                            st.success("🎉 **File is authentic and unchanged!**")
+                            st.balloons()
+                        else:
+                            st.error("❌ **FILE VERIFICATION FAILED!**")
+                            st.error("🚨 **File has been modified or never anchored!**")
+                            
+                    except Exception as e:
+                        st.error(f"❌ Verification error: {str(e)}")
+            else:
+                st.warning("⚠️ Blockchain connection required")
+
+# Status and Statistics
+st.divider()
+st.header("📊 Blockchain Status")
+
+col_stats1, col_stats2 = st.columns([1, 1])
+
+with col_stats1:
+    if st.button("📊 Refresh Blockchain Stats", type="secondary"):
+        if contract:
+            try:
+                total = contract.functions.getTotalRecords().call()
+                
+                col_metric1, col_metric2 = st.columns([1, 1])
+                with col_metric1:
+                    st.metric("📊 Total Records", total)
+                    st.metric("🌐 Network", "Sepolia Testnet")
+                with col_metric2:
+                    st.metric("🏠 Contract", f"{CONTRACT_ADDRESS[:10]}...")
+                    st.metric("🔗 Chain ID", "11155111")
+                
+                if total > 0:
+                    st.success(f"✅ {total} files anchored on blockchain")
+                else:
+                    st.info("💡 No records found yet. Anchor your first file!")
+                    
+            except Exception as e:
+                st.error(f"Error getting stats: {e}")
+
+with col_stats2:
+    st.subheader("📁 Session Files")
+    if st.session_state.anchored_files:
+        st.info(f"📁 {len(st.session_state.anchored_files)} files prepared")
+        for report_id, file_info in st.session_state.anchored_files.items():
+            with st.expander(f"📋 {report_id}"):
+                st.write(f"**📁 File:** {file_info['file_name']}")
+                st.write(f"**📄 Type:** {file_info['mime_type']}")
+                st.write(f"**👤 Submitter:** {file_info['submitter']}")
+    else:
+        st.info("📝 No files prepared yet")
+
+# Footer
+st.divider()
+st.success("🎉 **Fully Automatic Solution**: Upload → One-Click → MetaMask Auto-Connect → Blockchain Anchor!")
+st.info("💡 **Zero Manual Steps**: Everything happens automatically when you click the anchor button!")
+
+st.caption("🔧 **Complete Automation**: Auto MetaMask Detection + Seamless Transaction + Real-time Updates")
